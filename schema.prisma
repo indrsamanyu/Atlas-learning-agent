@@ -1,0 +1,306 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// =========================================================
+// Enums
+// =========================================================
+
+enum ResourceType {
+  YOUTUBE
+  LEETCODE
+  CHATGPT
+  CLAUDE
+  GEMINI
+  WEBSITE
+  PDF
+  NOTE
+  FILE
+  GITHUB
+  ARTICLE
+  DOCUMENTATION
+}
+
+enum Difficulty {
+  EASY
+  MEDIUM
+  HARD
+}
+
+enum ProgressStatus {
+  NOT_STARTED
+  IN_PROGRESS
+  COMPLETED
+  NEEDS_REVISION
+}
+
+enum WorkspaceStatus {
+  ACTIVE
+  ARCHIVED
+  COMPLETED
+}
+
+enum PlaylistVisibility {
+  PRIVATE
+  UNLISTED
+  PUBLIC
+}
+
+enum ActivityAction {
+  RESOURCE_SAVED
+  NOTE_ADDED
+  PROGRESS_UPDATED
+  RESOURCE_LINKED
+  PLAYLIST_CREATED
+  TAG_ADDED
+}
+
+// =========================================================
+// Core Entities
+// =========================================================
+
+model User {
+  id        String   @id @default(cuid())
+  name      String
+  email     String   @unique
+  avatar    String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  workspaces Workspace[]
+  playlists  Playlist[]
+  tags       Tag[]
+  resources  Resource[]
+  activities Activity[]
+
+  @@map("users")
+}
+
+model Workspace {
+  id          String          @id @default(cuid())
+  userId      String
+  title       String
+  description String?
+  coverImage  String?
+  status      WorkspaceStatus @default(ACTIVE)
+  color       String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resources  WorkspaceResource[]
+  notes      Note[]
+  tags       WorkspaceTag[]
+  activities Activity[]
+
+  @@index([userId])
+  @@map("workspaces")
+}
+
+// A Resource is owned by a User directly (not by a single Workspace) so it
+// can be shared across multiple Workspaces via the join table below.
+model Resource {
+  id       String       @id @default(cuid())
+  userId   String
+  title    String
+  type     ResourceType
+  url      String?
+  metadata Json?
+  favorite Boolean      @default(false)
+
+  // Fields promoted out of `metadata` so common filters/sorts don't need to
+  // reach into JSON. Populated at write time from type-specific metadata
+  // (e.g. LeetCode -> difficulty, YouTube -> durationSeconds from length).
+  difficulty      Difficulty?
+  durationSeconds Int?
+
+  // Denormalized cache of the latest Progress row, kept in sync whenever a
+  // new Progress record is written. Full history lives in `Progress`; this
+  // exists purely so list/filter views don't have to query the log table.
+  currentStatus  ProgressStatus @default(NOT_STARTED)
+  lastReviewedAt DateTime?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  user          User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaces    WorkspaceResource[]
+  notes         Note[]
+  progress      Progress[]
+  clusters      ResourceClusterItem[]
+  tags          ResourceTag[]
+  playlistItems PlaylistItem[]
+  activities    Activity[]
+
+  @@index([userId])
+  @@index([type])
+  @@index([currentStatus])
+  @@map("resources")
+}
+
+// Many-to-many join: a Resource can belong to several Workspaces.
+model WorkspaceResource {
+  workspaceId String
+  resourceId  String
+  addedAt     DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  resource  Resource  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, resourceId])
+  @@index([resourceId])
+  @@map("workspace_resources")
+}
+
+// Either workspaceId (a general workspace note) or resourceId (a note on a
+// specific resource, workspace-agnostic since the resource can live in
+// several workspaces) should be set -- enforce "at least one" at the
+// application layer since Prisma can't express that constraint directly.
+model Note {
+  id          String   @id @default(cuid())
+  workspaceId String?
+  resourceId  String?
+  content     String
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  resource  Resource?  @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+  @@index([resourceId])
+  @@map("notes")
+}
+
+model Tag {
+  id     String  @id @default(cuid())
+  userId String
+  name   String
+  color  String?
+
+  user       User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspaces WorkspaceTag[]
+  resources  ResourceTag[]
+
+  @@unique([userId, name])
+  @@map("tags")
+}
+
+model WorkspaceTag {
+  workspaceId String
+  tagId       String
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  tag       Tag       @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, tagId])
+  @@index([tagId])
+  @@map("workspace_tags")
+}
+
+model ResourceTag {
+  resourceId String
+  tagId      String
+
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+  tag      Tag      @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([resourceId, tagId])
+  @@index([tagId])
+  @@map("resource_tags")
+}
+
+model Playlist {
+  id          String             @id @default(cuid())
+  userId      String
+  title       String
+  description String?
+  visibility  PlaylistVisibility @default(PRIVATE)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
+
+  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items PlaylistItem[]
+
+  @@index([userId])
+  @@map("playlists")
+}
+
+model PlaylistItem {
+  id         String   @id @default(cuid())
+  playlistId String
+  resourceId String
+  position   Int
+  addedAt    DateTime @default(now())
+
+  playlist Playlist @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@unique([playlistId, position])
+  @@index([resourceId])
+  @@map("playlist_items")
+}
+
+// Append-only history log. Never update a row in place -- write a new one
+// and let application logic refresh Resource.currentStatus / lastReviewedAt.
+model Progress {
+  id         String         @id @default(cuid())
+  resourceId String
+  status     ProgressStatus
+  rating     Int?
+  timeSpent  Int? // minutes spent in this session
+  note       String?
+  recordedAt DateTime       @default(now())
+
+  resource Resource @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@index([resourceId, recordedAt])
+  @@map("progress")
+}
+
+// Undirected grouping of related resources (replaces a pairwise/directional
+// link table). "Everything related to X" is one join through the item
+// table; adding a new related resource is one insert, no direction to track.
+model ResourceCluster {
+  id        String   @id @default(cuid())
+  title     String?
+  createdAt DateTime @default(now())
+
+  items ResourceClusterItem[]
+
+  @@map("resource_clusters")
+}
+
+model ResourceClusterItem {
+  clusterId  String
+  resourceId String
+  note       String? // optional context, e.g. "solution", "walkthrough"
+
+  cluster  ResourceCluster @relation(fields: [clusterId], references: [id], onDelete: Cascade)
+  resource Resource        @relation(fields: [resourceId], references: [id], onDelete: Cascade)
+
+  @@id([clusterId, resourceId])
+  @@index([resourceId])
+  @@map("resource_cluster_items")
+}
+
+model Activity {
+  id          String         @id @default(cuid())
+  userId      String
+  action      ActivityAction
+  resourceId  String?
+  workspaceId String?
+  createdAt   DateTime       @default(now())
+
+  user      User       @relation(fields: [userId], references: [id], onDelete: Cascade)
+  resource  Resource?  @relation(fields: [resourceId], references: [id], onDelete: SetNull)
+  workspace Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@map("activities")
+}
