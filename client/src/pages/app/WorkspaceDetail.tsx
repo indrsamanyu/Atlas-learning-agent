@@ -1,13 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { ArrowLeft, Plus, LayoutGrid, FileText, Activity, ExternalLink } from 'lucide-react';
+import { ArrowLeft, Plus, LayoutGrid, FileText, Activity, ExternalLink, ListOrdered } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { CreateResourceModal } from '../../components/app/CreateResourceModal';
 import { ResourceIcon } from '../../components/app/ResourceIcon';
 import { WorkspaceNotes } from '../../components/app/WorkspaceNotes';
 import { ResourceDetailPanel } from '../../components/app/ResourceDetailPanel';
 import { TagManager } from '../../components/app/TagManager';
+import { LinkPlaylistModal } from '../../components/app/LinkPlaylistModal';
 
 type Tab = 'resources' | 'notes' | 'progress';
 
@@ -17,9 +18,11 @@ export const WorkspaceDetail = () => {
   
   const [workspace, setWorkspace] = useState<any>(null);
   const [resources, setResources] = useState<any[]>([]);
+  const [playlists, setPlaylists] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [activeTab, setActiveTab] = useState<Tab>('resources');
   const [isModalOpen, setIsModalOpen] = useState(false);
+  const [isLinkPlaylistOpen, setIsLinkPlaylistOpen] = useState(false);
   const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -57,6 +60,23 @@ export const WorkspaceDetail = () => {
         .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
         
       setResources(resData);
+
+      // Fetch playlists mapped to this workspace
+      const { data: wpData, error: wpError } = await supabase
+        .from('workspace_playlists')
+        .select(`
+          playlist:playlists (*, items:playlist_items(count))
+        `)
+        .eq('workspaceId', id);
+
+      if (wpError && wpError.code !== '42P01') throw wpError; // ignore if relation doesn't exist yet
+      
+      const plData = (wpData || [])
+        .map((item: any) => item.playlist)
+        .filter(Boolean)
+        .sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime());
+        
+      setPlaylists(plData);
       
     } catch (error) {
       console.error('Error fetching workspace detail:', error);
@@ -107,7 +127,10 @@ export const WorkspaceDetail = () => {
           )}
           <TagManager targetType="workspace" targetId={workspace.id} />
         </div>
-        <Button variant="primary" icon={Plus} onClick={() => setIsModalOpen(true)}>Add Resource</Button>
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" icon={ListOrdered} onClick={() => setIsLinkPlaylistOpen(true)}>Add Playlist</Button>
+          <Button variant="primary" icon={Plus} onClick={() => setIsModalOpen(true)}>Add Resource</Button>
+        </div>
       </div>
 
       {/* Tabs */}
@@ -123,7 +146,7 @@ export const WorkspaceDetail = () => {
           <LayoutGrid className="w-4 h-4" />
           Resources
           <span className="bg-[#1C1C1F] text-[#A1A1AA] text-xs px-2 py-0.5 rounded-full ml-1">
-            {resources.length}
+            {resources.length + playlists.length}
           </span>
         </button>
         <button
@@ -153,47 +176,91 @@ export const WorkspaceDetail = () => {
       {/* Tab Content */}
       <div className="flex-1">
         {activeTab === 'resources' && (
-          resources.length === 0 ? (
+          resources.length === 0 && playlists.length === 0 ? (
             <div className="flex flex-col items-center justify-center py-20 border border-dashed border-[#27272A] rounded-[12px]">
               <LayoutGrid className="w-8 h-8 text-[#52525B] mb-3" />
               <p className="text-[#FAFAFA] font-medium mb-1">No resources yet</p>
-              <p className="text-[#71717A] text-sm mb-4">Add your first video, article, or problem here.</p>
-              <Button variant="secondary" icon={Plus} onClick={() => setIsModalOpen(true)}>Add Resource</Button>
+              <p className="text-[#71717A] text-sm mb-4">Add your first video, article, problem, or playlist here.</p>
+              <div className="flex gap-2">
+                <Button variant="secondary" icon={ListOrdered} onClick={() => setIsLinkPlaylistOpen(true)}>Add Playlist</Button>
+                <Button variant="primary" icon={Plus} onClick={() => setIsModalOpen(true)}>Add Resource</Button>
+              </div>
             </div>
           ) : (
             <div className="space-y-3">
-              {resources.map((res) => (
-                <div 
-                  key={res.id} 
-                  onClick={() => setSelectedResourceId(res.id)}
-                  className="group bg-[#0A0A0A] border border-[#27272A] hover:border-[#3F3F46] rounded-[8px] p-4 flex items-center justify-between transition cursor-pointer"
-                >
-                  <div className="flex items-center gap-4">
-                    <div className="w-10 h-10 rounded-[8px] bg-[#1C1C1F] flex items-center justify-center shrink-0 text-[#A1A1AA]">
-                      <ResourceIcon type={res.type} className="w-5 h-5" />
+              {[
+                ...resources.map(r => ({ ...r, itemType: 'resource' })),
+                ...playlists.map(p => ({ ...p, itemType: 'playlist' }))
+              ].sort((a, b) => new Date(b.updatedAt).getTime() - new Date(a.updatedAt).getTime()).map((item) => {
+                if (item.itemType === 'playlist') {
+                  return (
+                    <div 
+                      key={`pl-${item.id}`} 
+                      onClick={() => navigate(`/app/playlists/${item.id}`)}
+                      className="group bg-[#0A0A0A] border border-[#27272A] hover:border-[#3F3F46] rounded-[8px] p-4 flex items-center justify-between transition cursor-pointer"
+                    >
+                      <div className="flex items-center gap-4">
+                        <div className="w-10 h-10 rounded-[8px] bg-[#111111] flex items-center justify-center shrink-0 text-[#A1A1AA]">
+                          <ListOrdered className="w-5 h-5 text-[#A1A1AA]" />
+                        </div>
+                        <div>
+                          <h3 className="text-[#FAFAFA] text-sm font-medium mb-1">{item.title}</h3>
+                          <p className="text-[#71717A] text-xs uppercase tracking-wider">Playlist • {item.items?.[0]?.count || 0} items</p>
+                        </div>
+                      </div>
+                      
+                      <div className="flex items-center gap-4">
+                        <span className="text-xs px-2 py-1 rounded-[4px] bg-[#1C1C1F] text-[#A1A1AA] border border-[#27272A]">
+                          Playlist
+                        </span>
+                      </div>
                     </div>
-                    <div>
-                      <h3 className="text-[#FAFAFA] text-sm font-medium mb-1">{res.title}</h3>
-                      <p className="text-[#71717A] text-xs uppercase tracking-wider">{res.type}</p>
+                  );
+                }
+
+                // Render resource (item.itemType === 'resource')
+                return (
+                  <div 
+                    key={`res-${item.id}`} 
+                    onClick={() => setSelectedResourceId(item.id)}
+                    className="group bg-[#0A0A0A] border border-[#27272A] hover:border-[#3F3F46] rounded-[8px] p-4 flex items-center justify-between transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-4">
+                      <div className="w-10 h-10 rounded-[8px] bg-[#1C1C1F] flex items-center justify-center shrink-0 text-[#A1A1AA]">
+                        <ResourceIcon type={item.type} className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <h3 className="text-[#FAFAFA] text-sm font-medium mb-1">{item.title}</h3>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[#71717A] text-xs uppercase tracking-wider">
+                            {item.type}
+                          </span>
+                          {item.difficulty && (
+                            <span className="text-xs px-2 py-1 rounded-[4px] bg-[#1C1C1F] text-[#A1A1AA] border border-[#27272A]">
+                              {item.difficulty}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    
+                    <div className="flex items-center gap-4">
+                      {item.url && (
+                        <button 
+                          onClick={(e) => { e.stopPropagation(); window.open(item.url, '_blank'); }}
+                          className="p-1.5 text-[#71717A] hover:text-[#FAFAFA] bg-[#111111] hover:bg-[#1C1C1F] rounded-[4px] transition opacity-0 group-hover:opacity-100"
+                          title="Open link"
+                        >
+                          <ExternalLink className="w-4 h-4" />
+                        </button>
+                      )}
+                      <span className="text-xs px-2 py-1 rounded-[4px] bg-[#1C1C1F] text-[#A1A1AA] border border-[#27272A]">
+                        {item.currentStatus.replace('_', ' ')}
+                      </span>
                     </div>
                   </div>
-                  
-                  <div className="flex items-center gap-4">
-                    {res.url && (
-                      <button 
-                        onClick={(e) => { e.stopPropagation(); window.open(res.url, '_blank'); }}
-                        className="p-1.5 text-[#71717A] hover:text-[#FAFAFA] bg-[#111111] hover:bg-[#1C1C1F] rounded-[4px] transition opacity-0 group-hover:opacity-100"
-                        title="Open link"
-                      >
-                        <ExternalLink className="w-4 h-4" />
-                      </button>
-                    )}
-                    <span className="text-xs px-2 py-1 rounded-[4px] bg-[#1C1C1F] text-[#A1A1AA] border border-[#27272A]">
-                      {res.currentStatus.replace('_', ' ')}
-                    </span>
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           )
         )}
@@ -218,6 +285,14 @@ export const WorkspaceDetail = () => {
         onCreated={(resource) => {
           setResources([resource, ...resources]);
         }}
+      />
+
+      <LinkPlaylistModal
+        isOpen={isLinkPlaylistOpen}
+        onClose={() => setIsLinkPlaylistOpen(false)}
+        workspaceId={workspace.id}
+        existingPlaylistIds={playlists.map(p => p.id)}
+        onLinked={fetchWorkspaceData}
       />
 
       <ResourceDetailPanel

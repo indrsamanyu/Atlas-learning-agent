@@ -97,6 +97,7 @@ model Workspace {
 
   user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
   resources  WorkspaceResource[]
+  playlists  WorkspacePlaylist[]
   notes      Note[]
   tags       WorkspaceTag[]
   activities Activity[]
@@ -158,6 +159,19 @@ model WorkspaceResource {
   @@id([workspaceId, resourceId])
   @@index([resourceId])
   @@map("workspace_resources")
+}
+
+model WorkspacePlaylist {
+  workspaceId String
+  playlistId  String
+  addedAt     DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  playlist  Playlist  @relation(fields: [playlistId], references: [id], onDelete: Cascade)
+
+  @@id([workspaceId, playlistId])
+  @@index([playlistId])
+  @@map("workspace_playlists")
 }
 
 // Either workspaceId (a general workspace note) or resourceId (a note on a
@@ -227,8 +241,9 @@ model Playlist {
   createdAt   DateTime           @default(now())
   updatedAt   DateTime           @updatedAt
 
-  user  User           @relation(fields: [userId], references: [id], onDelete: Cascade)
-  items PlaylistItem[]
+  user       User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items      PlaylistItem[]
+  workspaces WorkspacePlaylist[]
 
   @@index([userId])
   @@map("playlists")

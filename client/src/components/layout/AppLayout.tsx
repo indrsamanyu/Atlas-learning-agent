@@ -126,8 +126,7 @@ export const AppLayout = () => {
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header */}
-        <header className="h-14 border-b border-[#1C1C1F] flex items-center justify-between px-6 shrink-0 z-40 relative">
-          <div className="text-[#A1A1AA] text-sm font-medium">Dashboard</div>
+        <header className="h-14 border-b border-[#1C1C1F] flex items-center justify-end px-6 shrink-0 z-40 relative">
           <GlobalSearch />
         </header>
 

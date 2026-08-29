@@ -2,9 +2,11 @@ import React, { useEffect, useState, useRef } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '../../contexts/AuthContext';
-import { ArrowLeft, Plus, GripVertical, Trash2, Search, ArrowUp, ArrowDown, ExternalLink } from 'lucide-react';
+import { ExternalLink, ArrowDown, ArrowUp, Plus, Trash2, Search, ArrowLeft } from 'lucide-react';
 import { Button } from '../../components/ui/Button';
 import { ResourceIcon } from '../../components/app/ResourceIcon';
+import { DeletePlaylistModal } from '../../components/app/DeletePlaylistModal';
+import { ResourceDetailPanel } from '../../components/app/ResourceDetailPanel';
 
 export const PlaylistDetail = () => {
   const { id } = useParams<{ id: string }>();
@@ -14,6 +16,8 @@ export const PlaylistDetail = () => {
   const [playlist, setPlaylist] = useState<any>(null);
   const [items, setItems] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [isDeleteModalOpen, setIsDeleteModalOpen] = useState(false);
+  const [selectedResourceId, setSelectedResourceId] = useState<string | null>(null);
 
   // Search state for adding resources
   const [isAdding, setIsAdding] = useState(false);
@@ -175,17 +179,26 @@ export const PlaylistDetail = () => {
           <h1 className="text-3xl font-semibold text-[#FAFAFA] tracking-tight">
             {playlist?.title}
           </h1>
-          {totalItems > 0 && (
-            <div className="flex items-center gap-3">
-              <span className="text-sm font-medium text-[#FAFAFA]">{completionPercent}%</span>
-              <div className="w-32 h-2 bg-[#1C1C1F] rounded-full overflow-hidden">
-                <div 
-                  className="h-full bg-white transition-all duration-500 ease-out" 
-                  style={{ width: `${completionPercent}%` }}
-                />
+          <div className="flex items-center gap-4">
+            {totalItems > 0 && (
+              <div className="flex items-center gap-3">
+                <span className="text-sm font-medium text-[#FAFAFA]">{completionPercent}%</span>
+                <div className="w-32 h-2 bg-[#1C1C1F] rounded-full overflow-hidden">
+                  <div 
+                    className="h-full bg-white transition-all duration-500 ease-out" 
+                    style={{ width: `${completionPercent}%` }}
+                  />
+                </div>
               </div>
-            </div>
-          )}
+            )}
+            <button
+              onClick={() => setIsDeleteModalOpen(true)}
+              className="p-2 text-[#71717A] hover:text-red-400 hover:bg-[#1C1C1F] rounded-md transition"
+              title="Delete Playlist"
+            >
+              <Trash2 className="w-4 h-4" />
+            </button>
+          </div>
         </div>
         {playlist?.description && (
           <p className="text-[#A1A1AA] text-base mb-4">{playlist.description}</p>
@@ -257,6 +270,14 @@ export const PlaylistDetail = () => {
             </div>
           )}
         </div>
+        
+        <DeletePlaylistModal
+          isOpen={isDeleteModalOpen}
+          onClose={() => setIsDeleteModalOpen(false)}
+          playlistId={playlist.id}
+          playlistTitle={playlist.title}
+          onDeleted={() => navigate('/app/playlists')}
+        />
       </div>
 
       <div className="space-y-2">
@@ -273,7 +294,8 @@ export const PlaylistDetail = () => {
             return (
               <div 
                 key={item.id}
-                className={`bg-[#0A0A0A] border border-[#27272A] rounded-[8px] p-3 flex items-center gap-4 group hover:border-[#3F3F46] transition ${isCompleted ? 'opacity-50' : ''}`}
+                onClick={() => setSelectedResourceId(item.resource.id)}
+                className={`bg-[#0A0A0A] border border-[#27272A] rounded-[8px] p-3 flex items-center gap-4 group hover:border-[#3F3F46] transition cursor-pointer ${isCompleted ? 'opacity-50' : ''}`}
               >
                 <div className="text-[#52525B] font-mono text-sm w-4 text-center select-none">
                   {trueIndex + 1}
@@ -307,14 +329,14 @@ export const PlaylistDetail = () => {
                     </>
                   )}
                   <button 
-                    onClick={() => moveItem(trueIndex, 'up')}
+                    onClick={(e) => { e.stopPropagation(); moveItem(trueIndex, 'up'); }}
                     disabled={trueIndex === 0 || hideCompleted}
                     className="p-1.5 text-[#71717A] hover:text-[#FAFAFA] disabled:opacity-30 rounded transition"
                   >
                     <ArrowUp className="w-4 h-4" />
                   </button>
                   <button 
-                    onClick={() => moveItem(trueIndex, 'down')}
+                    onClick={(e) => { e.stopPropagation(); moveItem(trueIndex, 'down'); }}
                     disabled={trueIndex === items.length - 1 || hideCompleted}
                     className="p-1.5 text-[#71717A] hover:text-[#FAFAFA] disabled:opacity-30 rounded transition"
                   >
@@ -322,7 +344,7 @@ export const PlaylistDetail = () => {
                   </button>
                   <div className="w-px h-4 bg-[#27272A] mx-1" />
                   <button 
-                    onClick={() => removeItem(item.id)}
+                    onClick={(e) => { e.stopPropagation(); removeItem(item.id); }}
                     className="p-1.5 text-[#71717A] hover:text-red-500 rounded transition"
                   >
                     <Trash2 className="w-4 h-4" />
@@ -333,6 +355,14 @@ export const PlaylistDetail = () => {
           })
         )}
       </div>
+      
+      <ResourceDetailPanel
+        isOpen={!!selectedResourceId}
+        resourceId={selectedResourceId}
+        onClose={() => setSelectedResourceId(null)}
+        onUpdate={fetchData}
+        onSwitchResource={setSelectedResourceId}
+      />
     </div>
   );
 };
